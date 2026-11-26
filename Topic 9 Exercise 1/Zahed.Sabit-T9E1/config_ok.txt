@@ -1,0 +1,6 @@
+# Settings for the demo window
+name    = demo
+width   = 80
+height  = 60
+scale   = 1.5
+verbose = true

@@ -1,0 +1,5 @@
+name = demo
+width = 80
+height = 60
+width = 90
+scale = 1.5
