@@ -8,40 +8,71 @@
 #include <fstream>
 #include <limits>
 
+#ifdef _WIN32
+#include <windows.h> // Enables UTF-8 icons & ANSI colors in Windows Terminal
+#endif
+
 using namespace std;
 
 // ============================================================================
-// [OOP ELEMENT 1: Templates]
-// Generic template function to safely print any collection of items
+// ANSI Color Codes for Modern Console UI
 // ============================================================================
-template <typename T>
-void displayCollection(const vector<T>& items, const string& separator = " | ") {
-    for (size_t i = 0; i < items.size(); ++i) {
-        cout << items[i];
-        if (i + 1 < items.size()) cout << separator;
-    }
-    cout << endl;
+namespace Color
+{
+    const string RESET = "\033[0m";
+    const string BOLD = "\033[1m";
+    const string RED = "\033[91m";     // Bright Red (Hearts, Diamonds, Errors)
+    const string GREEN = "\033[92m";   // Bright Green (Wins)
+    const string YELLOW = "\033[93m";  // Bright Yellow (Headers, Highlights)
+    const string BLUE = "\033[94m";    // Bright Blue (Turn info)
+    const string MAGENTA = "\033[95m"; // Bright Magenta (Bot actions)
+    const string CYAN = "\033[96m";    // Bright Cyan (Spades, Clubs, Prompts)
 }
 
 // ============================================================================
-// Card Class: Represents a single playing card
+// [OOP ELEMENT 1: Templates]
+// Generic template function to display any collection of items with index
 // ============================================================================
-class Card {
+template <typename T>
+void displayIndexedHand(const vector<T> &items)
+{
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        cout << Color::BOLD << "  " << (i + 1) << ". " << Color::RESET << items[i] << "\n";
+    }
+}
+
+// ============================================================================
+// Card Class: Represents a single playing card with suit icon & color
+// ============================================================================
+class Card
+{
 private:
     string suit;
+    string icon;
     string rank;
     int value;
+    bool isRedSuit;
 
 public:
-    Card(string s, string r, int v) : suit(s), rank(r), value(v) {}
+    Card(string s, string ic, string r, int v, bool red)
+        : suit(s), icon(ic), rank(r), value(v), isRedSuit(red) {}
 
     int getValue() const { return value; }
     string getRank() const { return rank; }
 
     // [OOP ELEMENT 2: Static Polymorphism (Operator Overloading)]
-    // Overloading '<<' operator to easily print Card objects
-    friend ostream& operator<<(ostream& os, const Card& c) {
-        os << "[" << c.rank << " of " << c.suit << "]";
+    // Overloading '>' and '<<' operators for comparing and printing Card objects
+    bool operator>(const Card &other) const
+    {
+        return value > other.value;
+    }
+
+    friend ostream &operator<<(ostream &os, const Card &c)
+    {
+        string suitColor = c.isRedSuit ? Color::RED : Color::CYAN;
+        os << suitColor << Color::BOLD << "[" << c.rank << " " << c.icon << " " << c.suit
+           << Color::RESET << " | Power: " << Color::YELLOW << c.value << Color::RESET << suitColor << "]" << Color::RESET;
         return os;
     }
 };
@@ -50,40 +81,57 @@ public:
 // [OOP ELEMENT 3: Class Composition & STL Containers/Algorithms]
 // Deck class "has-a" vector of Card objects (Composition)
 // ============================================================================
-class Deck {
+class Deck
+{
 private:
     vector<Card> cards; // STL Container
 
 public:
-    Deck() {
+    Deck()
+    {
         reset();
     }
 
-    void reset() {
+    void reset()
+    {
         cards.clear();
-        vector<string> suits = {"Hearts", "Diamonds", "Clubs", "Spades"};
-        vector<pair<string, int>> ranks = {
-            {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"6", 6},
-            {"7", 7}, {"8", 8}, {"9", 9}, {"10", 10},
-            {"Jack", 10}, {"Queen", 10}, {"King", 10}, {"Ace", 11}
+        struct SuitInfo
+        {
+            string name;
+            string icon;
+            bool isRed;
         };
 
-        for (const auto& suit : suits) {
-            for (const auto& r : ranks) {
-                cards.emplace_back(suit, r.first, r.second);
+        vector<SuitInfo> suits = {
+            {"Hearts", u8"♥", true},
+            {"Diamonds", u8"♦", true},
+            {"Clubs", u8"♣", false},
+            {"Spades", u8"♠", false}};
+
+        vector<pair<string, int>> ranks = {
+            {"2", 2}, {"3", 3}, {"4", 4}, {"5", 5}, {"6", 6}, {"7", 7}, {"8", 8}, {"9", 9}, {"10", 10}, {"Jack", 11}, {"Queen", 12}, {"King", 13}, {"Ace", 14}};
+
+        for (const auto &s : suits)
+        {
+            for (const auto &r : ranks)
+            {
+                cards.emplace_back(s.name, s.icon, r.first, r.second, s.isRed);
             }
         }
         shuffleDeck();
     }
 
-    void shuffleDeck() {
+    void shuffleDeck()
+    {
         // STL Algorithm: std::shuffle with Mersenne Twister RNG
         static mt19937 rng(static_cast<unsigned int>(time(nullptr)));
         shuffle(cards.begin(), cards.end(), rng);
     }
 
-    Card drawCard() {
-        if (cards.empty()) {
+    Card drawCard()
+    {
+        if (cards.empty())
+        {
             throw runtime_error("Deck is empty! Cannot draw more cards.");
         }
         Card topCard = cards.back();
@@ -94,256 +142,331 @@ public:
 
 // ============================================================================
 // [OOP ELEMENT 4: Inheritance & Dynamic Polymorphism]
-// Abstract Base Class 'Player' with pure virtual function 'wantsToHit()'
+// Abstract Base Class 'Player' with pure virtual function 'chooseCard()'
 // ============================================================================
-class Player {
+class Player
+{
 protected:
     string name;
     vector<Card> hand; // Composition: Player has-a hand of Cards
+    int score;
 
 public:
-    Player(string n) : name(n) {}
-    virtual ~Player() = default; // Virtual destructor for proper cleanup
+    Player(string n) : name(n), score(0) {}
+    virtual ~Player() = default;
 
     string getName() const { return name; }
+    int getScore() const { return score; }
+    void addPoint() { score++; }
+    void resetPlayer()
+    {
+        hand.clear();
+        score = 0;
+    }
 
-    void addCard(const Card& c) {
+    void receiveCard(const Card &c)
+    {
         hand.push_back(c);
     }
 
-    void clearHand() {
-        hand.clear();
+    bool hasCards() const
+    {
+        return !hand.empty();
     }
 
-    int calculateScore() const {
-        int total = 0;
-        int aceCount = 0;
-
-        for (const auto& card : hand) {
-            total += card.getValue();
-            if (card.getRank() == "Ace") {
-                aceCount++;
-            }
-        }
-
-        // Adjust Ace from 11 to 1 if total exceeds 21
-        while (total > 21 && aceCount > 0) {
-            total -= 10;
-            aceCount--;
-        }
-        return total;
-    }
-
-    void showHand(bool hideFirstCard = false) const {
-        cout << name << "'s Hand: ";
-        if (hideFirstCard && hand.size() >= 2) {
-            cout << "[Hidden Card] | " << hand[1] << endl;
-        } else {
-            displayCollection(hand); // Uses Template function
-            cout << "   -> Total Score: " << calculateScore() << endl;
-        }
+    void showHand() const
+    {
+        cout << "\n"
+             << Color::YELLOW << Color::BOLD << name << "'s Available Cards:" << Color::RESET << "\n";
+        displayIndexedHand(hand); // Uses Template function
     }
 
     // Pure virtual function -> Enables Dynamic Polymorphism at runtime
-    virtual bool wantsToHit() = 0;
+    virtual Card chooseCard() = 0;
 };
 
 // ============================================================================
-// Derived Class 1: HumanPlayer (Takes input from user with Exception Handling)
+// Derived Class 1: HumanPlayer (Selects card number via keyboard input)
 // ============================================================================
-class HumanPlayer : public Player {
+class HumanPlayer : public Player
+{
 public:
     HumanPlayer(string n) : Player(n) {}
 
     // [OOP ELEMENT 5: Exception Management]
-    // Validates user input and throws/catches invalid_argument exceptions
-    bool wantsToHit() override {
-        while (true) {
-            try {
-                cout << "\n" << name << ", do you want to Hit (h) or Stand (s)? ";
-                string input;
-                cin >> input;
-
-                if (cin.fail()) {
+    // Validates card index selection and handles non-numeric or out-of-range input
+    Card chooseCard() override
+    {
+        showHand();
+        while (true)
+        {
+            try
+            {
+                cout << Color::CYAN << name << ", select a card number to play (1-" << hand.size() << "): " << Color::RESET;
+                int choice;
+                if (!(cin >> choice))
+                {
                     cin.clear();
                     cin.ignore(numeric_limits<streamsize>::max(), '\n');
-                    throw runtime_error("Input stream error.");
+                    throw invalid_argument("Invalid input! Please enter a valid card number.");
                 }
 
-                if (input == "h" || input == "H") {
-                    return true;
-                } else if (input == "s" || input == "S") {
-                    return false;
-                } else {
-                    throw invalid_argument("Invalid choice! Please enter 'h' for Hit or 's' for Stand.");
+                if (choice < 1 || choice > static_cast<int>(hand.size()))
+                {
+                    throw out_of_range("Card number out of range! Choose between 1 and " + to_string(hand.size()) + ".");
                 }
-            } catch (const invalid_argument& e) {
-                cout << "[Error] " << e.what() << endl;
+
+                Card selected = hand[choice - 1];
+                hand.erase(hand.begin() + (choice - 1));
+                return selected;
+            }
+            catch (const exception &e)
+            {
+                cout << Color::RED << Color::BOLD << "[Error] " << e.what() << Color::RESET << "\n";
             }
         }
     }
 };
 
 // ============================================================================
-// Derived Class 2: ComputerPlayer (Follows simple rule-based strategy)
+// Derived Class 2: ComputerPlayer (Follows strategy: plays its strongest card)
 // ============================================================================
-class ComputerPlayer : public Player {
+class ComputerPlayer : public Player
+{
 public:
-    ComputerPlayer(string n = "Dealer (Bot)") : Player(n) {}
+    ComputerPlayer(string n = "Computer Bot") : Player(n) {}
 
-    // Bot strategy: Always hits if score is below 17, otherwise stands
-    bool wantsToHit() override {
-        int score = calculateScore();
-        if (score < 17) {
-            cout << name << " decides to HIT (Score < 17)." << endl;
-            return true;
+    // Bot strategy: Finds and plays the highest-value card in its hand
+    Card chooseCard() override
+    {
+        size_t bestIdx = 0;
+        for (size_t i = 1; i < hand.size(); ++i)
+        {
+            if (hand[i] > hand[bestIdx])
+            { // Uses overloaded '>' operator
+                bestIdx = i;
+            }
         }
-        cout << name << " decides to STAND." << endl;
-        return false;
+        Card selected = hand[bestIdx];
+        hand.erase(hand.begin() + bestIdx);
+        return selected;
     }
 };
 
 // ============================================================================
 // [OOP ELEMENT 6: External File Streams]
-// GameEngine manages game flow, rules, and saves match logs to a text file
+// GameEngine manages 5-turn match flow and logs final results to a text file
 // ============================================================================
-class GameEngine {
+class GameEngine
+{
 private:
     Deck deck;
-    Player* human;    // Base class pointer for Dynamic Polymorphism
-    Player* computer; // Base class pointer for Dynamic Polymorphism
-    int roundNumber;
+    Player *human;    // Base class pointer for Dynamic Polymorphism
+    Player *computer; // Base class pointer for Dynamic Polymorphism
+    int matchNumber;
     const string logFileName = "game_history.txt";
 
-    void logResultToFile(const string& resultSummary) {
-        ofstream outFile(logFileName, ios::app); // Append mode
-        if (!outFile.is_open()) {
-            cerr << "[Warning] Could not open " << logFileName << " to save history." << endl;
+    void logResultToFile(const string &summary)
+    {
+        ofstream outFile(logFileName, ios::app);
+        if (!outFile.is_open())
+        {
+            cerr << Color::RED << "[Warning] Could not open " << logFileName << " to save history.\n"
+                 << Color::RESET;
             return;
         }
-        outFile << "Round " << roundNumber << ": " << resultSummary << "\n";
+        outFile << "Match " << matchNumber << ": " << summary << "\n";
         outFile.close();
     }
 
 public:
-    GameEngine(string playerName) : roundNumber(0) {
+    GameEngine(string playerName) : matchNumber(0)
+    {
         human = new HumanPlayer(playerName);
         computer = new ComputerPlayer("Computer Bot");
     }
 
-    ~GameEngine() {
+    ~GameEngine()
+    {
         delete human;
         delete computer;
     }
 
-    void playRound() {
-        roundNumber++;
-        cout << "\n========================================\n";
-        cout << "             ROUND " << roundNumber << "\n";
-        cout << "========================================\n";
-
+    void playMatch()
+    {
+        matchNumber++;
         deck.reset();
-        human->clearHand();
-        computer->clearHand();
+        human->resetPlayer();
+        computer->resetPlayer();
 
-        // Deal initial 2 cards each
-        human->addCard(deck.drawCard());
-        computer->addCard(deck.drawCard());
-        human->addCard(deck.drawCard());
-        computer->addCard(deck.drawCard());
-
-        computer->showHand(true); // Hide first card of dealer
-        human->showHand(false);
-
-        // Human turn (Dynamic Polymorphism calls HumanPlayer::wantsToHit)
-        while (human->calculateScore() < 21 && human->wantsToHit()) {
-            human->addCard(deck.drawCard());
-            human->showHand(false);
+        // Deal 5 cards to each player
+        for (int i = 0; i < 5; ++i)
+        {
+            human->receiveCard(deck.drawCard());
+            computer->receiveCard(deck.drawCard());
         }
 
-        int humanScore = human->calculateScore();
-        if (humanScore > 21) {
-            cout << "\n>>> " << human->getName() << " BUSTED! Computer Bot wins! <<<\n";
-            logResultToFile(human->getName() + " Busted (" + to_string(humanScore) + "). Winner: Computer Bot");
-            return;
+        cout << "\n"
+             << Color::YELLOW << Color::BOLD
+             << "======================================================\n"
+             << "        MATCH " << matchNumber << " (5-Card Battle - Higher Card Wins)\n"
+             << "======================================================" << Color::RESET << "\n";
+
+        int turn = 1;
+        while (human->hasCards() && computer->hasCards())
+        {
+            cout << "\n"
+                 << Color::BLUE << Color::BOLD << "--- Turn " << turn << " of 5 ---" << Color::RESET << "\n";
+
+            // Dynamic Polymorphism: calls HumanPlayer::chooseCard() & ComputerPlayer::chooseCard()
+            Card humanCard = human->chooseCard();
+            Card compCard = computer->chooseCard();
+
+            cout << "\n"
+                 << Color::BOLD << human->getName() << " played : " << Color::RESET << humanCard << "\n";
+            cout << Color::MAGENTA << Color::BOLD << computer->getName() << " played: " << Color::RESET << compCard << "\n";
+
+            if (humanCard > compCard)
+            {
+                human->addPoint();
+                cout << Color::GREEN << Color::BOLD << ">>> " << human->getName() << " wins this turn! (+1 Point)" << Color::RESET << "\n";
+            }
+            else if (compCard > humanCard)
+            {
+                computer->addPoint();
+                cout << Color::RED << Color::BOLD << ">>> " << computer->getName() << " wins this turn! (+1 Point)" << Color::RESET << "\n";
+            }
+            else
+            {
+                cout << Color::YELLOW << ">>> Tie turn! (0 Points)" << Color::RESET << "\n";
+            }
+
+            cout << Color::BOLD << "Current Score -> " << Color::GREEN << human->getName() << ": " << human->getScore()
+                 << Color::RESET << " | " << Color::MAGENTA << computer->getName() << ": " << computer->getScore() << Color::RESET << "\n";
+            turn++;
         }
 
-        // Computer turn (Dynamic Polymorphism calls ComputerPlayer::wantsToHit)
-        cout << "\n--- Computer Bot's Turn ---\n";
-        computer->showHand(false);
-        while (computer->calculateScore() < 21 && computer->wantsToHit()) {
-            computer->addCard(deck.drawCard());
-            computer->showHand(false);
-        }
+        cout << "\n"
+             << Color::YELLOW << Color::BOLD
+             << "======================================================\n"
+             << "                   FINAL MATCH RESULT\n"
+             << "======================================================" << Color::RESET << "\n";
 
-        int compScore = computer->calculateScore();
         string outcome;
-
-        cout << "\n--- Final Results ---\n";
-        cout << human->getName() << ": " << humanScore << " | Computer Bot: " << compScore << "\n";
-
-        if (compScore > 21) {
-            outcome = "Computer Bot Busted (" + to_string(compScore) + "). Winner: " + human->getName();
-        } else if (humanScore > compScore) {
-            outcome = human->getName() + " Wins (" + to_string(humanScore) + " vs " + to_string(compScore) + ")";
-        } else if (compScore > humanScore) {
-            outcome = "Computer Bot Wins (" + to_string(compScore) + " vs " + to_string(humanScore) + ")";
-        } else {
-            outcome = "Draw (" + to_string(humanScore) + " vs " + to_string(compScore) + ")";
+        if (human->getScore() > computer->getScore())
+        {
+            outcome = human->getName() + " Wins (" + to_string(human->getScore()) + " - " + to_string(computer->getScore()) + ")";
+            cout << Color::GREEN << Color::BOLD << ">>> " << outcome << " <<<" << Color::RESET << "\n";
+        }
+        else if (computer->getScore() > human->getScore())
+        {
+            outcome = "Computer Bot Wins (" + to_string(computer->getScore()) + " - " + to_string(human->getScore()) + ")";
+            cout << Color::RED << Color::BOLD << ">>> " << outcome << " <<<" << Color::RESET << "\n";
+        }
+        else
+        {
+            outcome = "Match Draw (" + to_string(human->getScore()) + " - " + to_string(computer->getScore()) + ")";
+            cout << Color::YELLOW << Color::BOLD << ">>> " << outcome << " <<<" << Color::RESET << "\n";
         }
 
-        cout << ">>> " << outcome << " <<<\n";
         logResultToFile(outcome);
     }
 
-    void showSavedHistory() const {
+    void showSavedHistory() const
+    {
         ifstream inFile(logFileName);
-        cout << "\n--- Saved Match History (" << logFileName << ") ---\n";
-        if (!inFile.is_open()) {
-            cout << "No match history found yet.\n";
+        cout << "\n"
+             << Color::CYAN << Color::BOLD << "--- Saved Match History (" << logFileName << ") ---" << Color::RESET << "\n";
+        if (!inFile.is_open())
+        {
+            cout << Color::YELLOW << "No match history found yet.\n"
+                 << Color::RESET;
             return;
         }
         string line;
-        while (getline(inFile, line)) {
-            cout << line << endl;
+        while (getline(inFile, line))
+        {
+            cout << "  " << line << "\n";
         }
         inFile.close();
     }
 };
 
 // ============================================================================
+// Setup Console for UTF-8 Icons & ANSI Colors on Windows
+// ============================================================================
+void setupConsole()
+{
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (hOut != INVALID_HANDLE_VALUE)
+    {
+        DWORD dwMode = 0;
+        if (GetConsoleMode(hOut, &dwMode))
+        {
+            dwMode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+            SetConsoleMode(hOut, dwMode);
+        }
+    }
+#endif
+}
+
+// ============================================================================
 // Main Function
 // ============================================================================
-int main() {
-    cout << "=== C++ OOP Capstone: Blackjack Card Game Engine ===\n";
-    cout << "Enter your name: ";
+int main()
+{
+    setupConsole();
+
+    cout << Color::YELLOW << Color::BOLD
+         << "=== C++ OOP Capstone: Card Battle Engine ("
+         << Color::CYAN << "♠ " << Color::RED << "♥ ♦ " << Color::CYAN << "♣"
+         << Color::YELLOW << ") ===" << Color::RESET << "\n";
+
+    cout << Color::CYAN << "Enter your name: " << Color::RESET;
     string playerName;
     getline(cin, playerName);
-    if (playerName.empty()) playerName = "Player 1";
+    if (playerName.empty())
+        playerName = "Player 1";
 
     GameEngine game(playerName);
 
-    while (true) {
-        game.playRound();
+    while (true)
+    {
+        game.playMatch();
 
-        while (true) {
-            try {
-                cout << "\nPlay another round? (y = yes, n = no, h = view history): ";
+        while (true)
+        {
+            try
+            {
+                cout << "\n"
+                     << Color::CYAN << "Play another match? (y = yes, n = no, h = view history): " << Color::RESET;
                 string choice;
                 cin >> choice;
 
-                if (choice == "h" || choice == "H") {
+                if (choice == "h" || choice == "H")
+                {
                     game.showSavedHistory();
-                } else if (choice == "y" || choice == "Y") {
+                }
+                else if (choice == "y" || choice == "Y")
+                {
                     break;
-                } else if (choice == "n" || choice == "N") {
-                    cout << "Thanks for playing! Results saved in 'game_history.txt'.\n";
+                }
+                else if (choice == "n" || choice == "N")
+                {
+                    cout << Color::GREEN << "Thanks for playing! Results saved in 'game_history.txt'.\n"
+                         << Color::RESET;
                     return 0;
-                } else {
+                }
+                else
+                {
                     throw invalid_argument("Invalid option! Type 'y', 'n', or 'h'.");
                 }
-            } catch (const invalid_argument& e) {
-                cout << "[Error] " << e.what() << endl;
+            }
+            catch (const exception &e)
+            {
+                cout << Color::RED << Color::BOLD << "[Error] " << e.what() << Color::RESET << "\n";
             }
         }
     }
